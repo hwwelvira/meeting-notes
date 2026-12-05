@@ -1,0 +1,5 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none';"><title>会议手记 · 悬浮录音</title><link rel="stylesheet" href="widget.css"></head><body>
+<header title="拖动这里移动悬浮窗"><span class="dot" id="dot"></span><span id="state">录音中</span><span id="timer">00:00</span><button id="restore" title="返回主窗口" aria-label="返回主窗口">↗</button></header>
+<div class="meter"><canvas id="wave" width="300" height="38" aria-label="实际录音音量波动"></canvas><button id="pause">Ⅱ 暂停</button></div>
+<div id="captions" aria-live="polite"><p class="hint">等待语音…</p></div>
+<footer><span id="status">实时转写</span><span>拖动顶部移动 · 边缘缩放</span></footer><div id="resizeGrip" title="拖动调整小窗大小" aria-label="拖动调整小窗大小"></div><script src="widget.js"></script></body></html>

@@ -1,0 +1,19 @@
+{
+  "name": "meeting-notes",
+  "version": "0.3.1",
+  "private": true,
+  "description": "Windows meeting recorder with Fun-ASR, speaker diarization and AI minutes",
+  "main": "app/main.cjs",
+  "scripts": {
+    "start": "node tools/start.cjs",
+    "test": "node --test test/*.test.cjs",
+    "setup:models": ".venv\\Scripts\\python.exe tools/setup_models.py"
+  },
+  "dependencies": {
+    "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "playwright": "1.56.1"
+  }
+}
