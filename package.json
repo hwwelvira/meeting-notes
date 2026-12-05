@@ -6,8 +6,7 @@
   "main": "app/main.cjs",
   "scripts": {
     "start": "node tools/start.cjs",
-    "test": "node --test test/*.test.cjs",
-    "setup:models": ".venv\\Scripts\\python.exe tools/setup_models.py"
+    "test": "node --test test/*.test.cjs"
   },
   "dependencies": {
     "ws": "8.23.1"

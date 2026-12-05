@@ -45,8 +45,8 @@ npm test
 ```
 
 测试使用合成音频、内存模拟响应或本机模拟服务，不需要真实 API Key，不调用云端。
-本地说话人实验模块仍保留，但默认应用流程不启用；可选 Python 依赖与模型下载脚本仅用于该实验模块。
+已移除本地说话人实验模块；使用当前版本无需安装 Python 或下载本地模型。
 
 ## 第三方许可
 
-改编来源、设计参考和依赖许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `third_party/`。模型权重不随仓库分发，许可独立于应用代码。当前未为项目自有代码另行授予开源许可证。
+改编来源、设计参考和依赖许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `third_party/`。语音识别与会后分人使用云端 API，仓库不分发模型权重。当前未为项目自有代码另行授予开源许可证。

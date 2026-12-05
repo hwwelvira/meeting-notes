@@ -165,7 +165,7 @@ class MeetingEngine extends EventEmitter {
   async resume() { const m = this.active; if (m?.state !== 'paused') throw new Error('当前未暂停'); m.state = 'recording'; await this.save(m); this.notify(); return m; }
   async stop() {
     const m = this.active; if (!m || !['recording', 'paused'].includes(m.state)) throw new Error('当前没有进行中的会议');
-    m.state = 'stopping'; this.notify(); clearInterval(this.diarTimer); clearInterval(this.summaryTimer);
+    m.state = 'stopping'; this.notify(); clearInterval(this.summaryTimer);
     await this.closeStreams(); await this.store.close(); m.state = 'completed'; m.endedAt = new Date().toISOString(); m.services.recording = { message: '混合及独立音轨已保存' }; if (!m.services.asr?.error) m.services.asr = { message: '录音已结束，正在检查待补转写音频' }; await this.save(m); this.notify();
     // Final speaker correction and summary wait until every local audio queue drains.
     if (!this.shuttingDown) this.finalTask = this.recoverAll().catch(error => this.status('processing', error.message, true, m));
@@ -221,7 +221,6 @@ class MeetingEngine extends EventEmitter {
   }
   async rename(id, speakerId, name) { const m = await this.read(id); if (!m.speakers[speakerId]) throw new Error('无效人物'); m.speakers[speakerId] = String(name).trim().slice(0, 60) || speakerId; m.revision++; if (m.summary) m.summary.stale = true; await this.save(m); this.notify(m); return m; }
   async correct(id, segmentId, speakerId) { const m = await this.read(id); const s = m.segments.find(x => x.id === segmentId); if (!s || (speakerId && !m.speakers[speakerId])) throw new Error('无效片段或人物'); s.manualSpeaker = speakerId || null; s.speakerId = speakerId || null; s.speakerSpans = []; m.revision++; if (m.summary) m.summary.stale = true; await this.save(m); this.notify(m); return m; }
-  async shutdown() { this.shuttingDown = true; clearInterval(this.recoveryTimer); await Promise.all([...this.recoveries.values()].map(r => r.stop())); clearInterval(this.diarTimer); clearInterval(this.summaryTimer); if (this.active && ['recording', 'paused'].includes(this.active.state)) await this.stop(); await Promise.all([...this.saves.values()].map(p => p.catch(() => {}))); this.python?.kill(); }
+  async shutdown() { this.shuttingDown = true; clearInterval(this.recoveryTimer); await Promise.all([...this.recoveries.values()].map(r => r.stop())); clearInterval(this.summaryTimer); if (this.active && ['recording', 'paused'].includes(this.active.state)) await this.stop(); await Promise.all([...this.saves.values()].map(p => p.catch(() => {}))); }
 }
-// Local experimental diarization remains available as a separate module, not installed in this release.
 module.exports = { MeetingEngine };
