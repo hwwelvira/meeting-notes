@@ -62,7 +62,7 @@ class MeetingEngine extends EventEmitter {
     if (!SPEAKERS_ENABLED) delete this.active.services.speakers;
     await this.save(this.active); this.notify();
     // Speaker processing runs only after recording; no local inference timer.
-    this.summaryTimer = setInterval(() => { if (this.active?.state === 'recording' && this.active.summary?.revision !== this.active.revision && this.active.summaryAttemptRevision !== this.active.revision) void this.summarize(this.active.id, 'live').catch(() => {}); }, 30000);
+    this.summaryTimer = setInterval(() => { if (this.active?.state === 'recording' && this.active.summary?.revision !== this.active.revision && this.active.summaryAttemptRevision !== this.active.revision) void this.summarize(this.active.id, 'live').catch(() => {}); }, 120000);
     return this.active;
   }
   frame(id, source, array, startSample) {
