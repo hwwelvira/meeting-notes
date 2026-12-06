@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const os = require('node:os');
+const testPaths = require('./temp-root.cjs');
 const { FileAsr, parseResult, baseUrl } = require('../app/file-asr.cjs');
 const { MeetingEngine } = require('../app/engine.cjs');
 const { wavHeader } = require('../app/audio-store.cjs');
@@ -15,7 +15,7 @@ test('disabled cloud processing performs zero requests', async () => {
  assert.equal(await client.step(meeting(), '', { enabled: false }, async () => {}), 'disabled');
 });
 test('disk-backed upload, submit, restart polling and result preserve realtime without resubmission', async () => {
- const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'file-asr-')); const m = meeting(); let saved, calls = [];
+ const dir = await fs.mkdtemp(path.join(testPaths.tmpdir(), 'file-asr-')); const m = meeting(); let saved, calls = [];
  const save = async () => { saved = structuredClone(m); };
  const mock = async (url, options) => {
   calls.push(url);
@@ -50,7 +50,7 @@ test('invalid speaker result and untrusted endpoint rejected', () => {
  assert.throws(() => baseUrl('https://example.com/api/v1'), /阿里云/);
 });
 test('engine final summary waits for cloud result, retries polling and summarizes updated speakers once', async () => {
- const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cloud-engine-'));
+ const root = await fs.mkdtemp(path.join(testPaths.tmpdir(), 'cloud-engine-'));
  const engine = new MeetingEngine(root, () => ({ asr: { apiKey: 'fake' }, postAsr: { enabled: true } })); clearInterval(engine.recoveryTimer);
  const m = { ...meeting(), cloudPostEnabled: true, id: '11111111-1111-1111-1111-111111111111' }; await fs.mkdir(engine.dir(m.id)); engine.cache.set(m.id, m);
  let steps = 0, summaries = 0;
@@ -64,7 +64,7 @@ test('engine final summary waits for cloud result, retries polling and summarize
  } finally { await engine.shutdown(); await fs.rm(root, { recursive: true, force: true }); }
 });
 test('opening historical meetings never automatically uploads them after enabling cloud diarization', async () => {
- const root = await fs.mkdtemp(path.join(os.tmpdir(), 'historical-cloud-'));
+ const root = await fs.mkdtemp(path.join(testPaths.tmpdir(), 'historical-cloud-'));
  const engine = new MeetingEngine(root, () => ({ postAsr:{enabled:true}, asr:{apiKey:'unused'} })); clearInterval(engine.recoveryTimer);
  const m = {...meeting(), id:'44444444-4444-4444-8444-444444444444'};
  engine.cache.set(m.id,m); engine.fileAsr.step=async()=>assert.fail('historical upload');

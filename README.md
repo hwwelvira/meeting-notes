@@ -51,7 +51,7 @@ npm test
 ```
 
 测试使用合成音频、内存模拟响应或本机模拟服务，不需要真实 API Key，不调用云端。
-界面验收可运行 `node test/meeting-management-ui.cjs`，需已安装 Playwright 浏览器；也可设置 `PLAYWRIGHT_CHANNEL=msedge` 使用已安装的 Edge。测试创建独立临时目录和合成麦克风，不访问真实录音。
+界面验收可运行 `node test/meeting-management-ui.cjs`，需已安装 Playwright 浏览器；也可设置 `PLAYWRIGHT_CHANNEL=msedge` 使用已安装的 Edge。测试在项目的 `artifacts/test-tmp/` 下创建独立临时目录，浏览器测试的临时配置也使用此处；在本机即位于项目所在的 F 盘。正常结束后清理各自目录，不访问真实录音。
 已移除本地说话人实验模块；使用当前版本无需安装 Python 或下载本地模型。
 
 ## 第三方许可

@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const os = require('node:os');
+const testPaths = require('./temp-root.cjs');
 const vm = require('node:vm');
 const { f32ToPcm16 } = require('../app/asr.cjs');
 const { AudioStore } = require('../app/audio-store.cjs');
@@ -18,7 +18,7 @@ test('speaker labels survive cluster number permutation and manual corrections',
   assert.equal(assignSpeaker({ startMs: 0, endMs: 1000, manualSpeaker: 'speaker-2' }, next.turns), 'speaker-2');
 });
 test('independent audio files keep sample offsets and silence gaps', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'meeting-audio-test-')); const store = new AudioStore(dir);
+  const dir = await fs.mkdtemp(path.join(testPaths.tmpdir(), 'meeting-audio-test-')); const store = new AudioStore(dir);
   try {
     const a = f32ToPcm16(new Float32Array([.5, .25]));
     await store.append('microphone', a, 0); await store.append('system', a, 2); await store.close();
@@ -43,7 +43,7 @@ test('worklet transfer retains offsets and flushes incomplete final frame', asyn
   assert.equal(events[0].startSample, 0); assert.equal(events[0].pcm.byteLength, 6400); assert.equal(events[1].startSample, 1600); assert.equal(events[1].pcm.byteLength, 400); assert.equal(events[2].flushed, true);
 });
 test('interrupted recording recovers saved PCM into playable WAV', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'meeting-recovery-test-')); const id = randomUUID(); const dir = path.join(root, id); await fs.mkdir(dir);
+  const root = await fs.mkdtemp(path.join(testPaths.tmpdir(), 'meeting-recovery-test-')); const id = randomUUID(); const dir = path.join(root, id); await fs.mkdir(dir);
   try {
     await fs.writeFile(path.join(dir, 'microphone.pcm'), Buffer.alloc(32000));
     await fs.writeFile(path.join(dir, 'meeting.json'), JSON.stringify({ id, state: 'recording', services: { summary: { message: '正在更新跟随总结' } } }));

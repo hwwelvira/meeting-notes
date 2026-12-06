@@ -1,12 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
+const testPaths = require('./temp-root.cjs');
 const path = require('node:path');
 const { Logger } = require('../app/logger.cjs');
 const { summarize } = require('../app/summary.cjs');
 test('logs rotate within disk limits, cap large records, redact credentials and expire', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'meeting-log-'));
+  const dir = fs.mkdtempSync(path.join(testPaths.tmpdir(), 'meeting-log-'));
   try {
     const log = new Logger(dir, { maxBytes: 4096, files: 3, maxRecordBytes: 1024 });
     log.setSecrets(['private-credential']);

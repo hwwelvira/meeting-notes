@@ -1,10 +1,11 @@
 // Offline UI acceptance: fake browser microphone, isolated data and no cloud requests.
+require('./temp-root.cjs'); // Set child-process temp paths before loading browser tools.
 const { chromium } = require('playwright');
-const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os'), http = require('node:http');
+const fs = require('node:fs/promises'), path = require('node:path'), testPaths = require('./temp-root.cjs'), http = require('node:http');
 const { once } = require('node:events'); const assert = require('node:assert/strict');
 const { MeetingEngine } = require('../app/engine.cjs');
 (async () => {
- const root = await fs.mkdtemp(path.join(os.tmpdir(), 'meeting-ui-'));
+ const root = await fs.mkdtemp(path.join(testPaths.tmpdir(), 'meeting-ui-'));
  const appRoot = path.resolve(__dirname, '../app'); let browser;
  const e = new MeetingEngine(root, () => ({ asr: { apiKey: 'offline-test' } }));
  e.ensureRecovery = () => {}; // No network ASR workers in this UI-only acceptance.
@@ -48,7 +49,7 @@ const { MeetingEngine } = require('../app/engine.cjs');
   assert.deepEqual(errors, []); console.log('UI passed: live rename, cancel delete, confirm delete, data removal, new meeting enabled; no cloud calls.');
  } finally {
   await browser?.close(); await e.shutdown(); server.closeAllConnections(); server.close();
-  assert.ok(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep) && path.basename(root).startsWith('meeting-ui-'));
+  assert.ok(path.resolve(root).startsWith(path.resolve(testPaths.tmpdir()) + path.sep) && path.basename(root).startsWith('meeting-ui-'));
   await fs.rm(root, { recursive: true, force: true });
  }
 })().catch(e => { console.error(e); process.exitCode = 1; });

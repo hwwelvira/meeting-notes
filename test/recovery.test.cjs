@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const os = require('node:os');
+const testPaths = require('./temp-root.cjs');
 const { once } = require('node:events');
 const { WebSocketServer } = require('ws');
 const { DiskAsr } = require('../app/asr-recovery.cjs');
@@ -10,7 +10,7 @@ const { MeetingEngine } = require('../app/engine.cjs');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 test('disconnect replays unacknowledged PCM after restart without duplicating confirmed text', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asr-replay-'));
+  const dir = await fs.mkdtemp(path.join(testPaths.tmpdir(), 'asr-replay-'));
   const server = new WebSocketServer({ port: 0 }); await once(server, 'listening');
   let connections = 0; const received = []; let saved;
   server.on('connection', socket => {
@@ -59,7 +59,7 @@ test('disconnect replays unacknowledged PCM after restart without duplicating co
 });
 
 test('both tracks recorded offline resume automatically after app restart; finalization waits for replay', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'meeting-offline-'));
+  const root = await fs.mkdtemp(path.join(testPaths.tmpdir(), 'meeting-offline-'));
   const server = new WebSocketServer({ port: 0 }); await once(server, 'listening');
   let online = false; let dropFirstOnline = true; const completed = [];
   server.on('connection', socket => {

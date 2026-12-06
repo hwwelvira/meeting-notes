@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
-const os = require('node:os');
+const testPaths = require('./temp-root.cjs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { AudioStore } = require('../app/audio-store.cjs');
@@ -28,7 +28,7 @@ test('real Capture restart excludes long pauses and reopening latency from disk 
     navigator: { mediaDevices: { getUserMedia: media, getDisplayMedia: media } },
     AudioContext: Context, AudioWorkletNode: Node, performance: { now: () => now }, setTimeout, clearTimeout
   });
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pause-timeline-'));
+  const dir = await fs.mkdtemp(path.join(testPaths.tmpdir(), 'pause-timeline-'));
   const store = new AudioStore(dir); let durationMs = 0; const failures = [];
   try {
     for (const pause of [0, 60000, 3600000]) {
@@ -57,7 +57,7 @@ test('real Capture restart excludes long pauses and reopening latency from disk 
     await queue.run(); assert.equal(sent, 9600); assert.equal(queue.progress.pendingMs, 0);
   } finally {
     // Delete only this test's newly-created, resolved temp directory.
-    const target = path.resolve(dir), parent = path.resolve(os.tmpdir()) + path.sep;
+    const target = path.resolve(dir), parent = path.resolve(testPaths.tmpdir()) + path.sep;
     assert.ok(target.startsWith(parent) && path.basename(target).startsWith('pause-timeline-'));
     await fs.rm(target, { recursive: true, force: true });
   }

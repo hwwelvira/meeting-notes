@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const os = require('node:os');
+const testPaths = require('./temp-root.cjs');
 const http = require('node:http');
 const { once } = require('node:events');
 const { MeetingEngine } = require('../app/engine.cjs');
@@ -11,10 +11,10 @@ const { summarize } = require('../app/summary.cjs');
 const { wavHeader } = require('../app/audio-store.cjs');
 const delay = ms => new Promise(r => setTimeout(r, ms));
 async function setup(t, config = {}) {
- const root = await fs.mkdtemp(path.join(os.tmpdir(), 'meeting-management-'));
+ const root = await fs.mkdtemp(path.join(testPaths.tmpdir(), 'meeting-management-'));
  const e = new MeetingEngine(root, () => ({ asr: { apiKey: 'offline-test' }, ...config }));
  clearInterval(e.recoveryTimer);
- t.after(async () => { await e.shutdown(); const target = path.resolve(root); assert.ok(target.startsWith(path.resolve(os.tmpdir()) + path.sep) && path.basename(target).startsWith('meeting-management-')); await fs.rm(target, { recursive: true, force: true }); });
+ t.after(async () => { await e.shutdown(); const target = path.resolve(root); assert.ok(target.startsWith(path.resolve(testPaths.tmpdir()) + path.sep) && path.basename(target).startsWith('meeting-management-')); await fs.rm(target, { recursive: true, force: true }); });
  const m = await e.begin({ title: 'Synthetic meeting', sources: ['microphone'] });
  return { e, m, root, dir: e.dir(m.id) };
 }
