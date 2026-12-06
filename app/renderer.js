@@ -1,11 +1,12 @@
 import { ReplayFollower } from './replay.mjs';
 import { Capture } from './audio/capture.js';
+import { CaptureTimeline } from './audio/capture-timeline.mjs';
 import { installDialogDismiss } from './dialogs.js';
 installDialogDismiss();
 const SPEAKERS_ENABLED = true; // Isolated next-version release.
 const $ = id => document.getElementById(id); const api = window.meeting;
 let playbackMeetingId = null, pendingTrackRestore = null;
-let current = null, recording = null, captures = [], epoch = 0, busy = false, follow = true, partials = {}, selectedSegment = null, closing = false;
+let current = null, recording = null, captures = [], busy = false, follow = true, partials = {}, selectedSegment = null, closing = false;
 const replay = new ReplayFollower({ audio: $('player'), container: $('transcript'), button: $('replayFollow'), track: () => $('audioTrack').value, enabled: () => ['completed', 'interrupted'].includes(current?.state), visible: () => !$('liveView').classList.contains('hidden') });
 const time = ms => { const sec = Math.floor(ms / 1000); return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`; };
 function element(tag, className, text) { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; }
@@ -90,9 +91,10 @@ function playAudio() {
 function seek(ms) { if (!['completed', 'interrupted'].includes(current?.state)) return toast('录音结束后可以按时间回放'); $('player').currentTime = ms / 1000; replay.setFollow(true); playAudio(); }
 async function captureStart(m, device) {
   const started = [];
+  const timeline = new CaptureTimeline(m.durationMs);
   try {
     for (const source of m.sources) {
-      const capture = new Capture(source, device, epoch, (pcm, sample) => api.frame(m.id, source, pcm, sample), message => { toast(message); if (!busy) void stop().catch(error); });
+      const capture = new Capture(source, device, timeline, (pcm, sample) => api.frame(m.id, source, pcm, sample), message => { toast(message); if (!busy) void stop().catch(error); });
       started.push(capture); await capture.start();
     }
     captures = started;
@@ -115,7 +117,7 @@ api.onEvent(event => {
 $('newMeeting').onclick = async () => { try { const devices = await navigator.mediaDevices.enumerateDevices(); $('micDevice').replaceChildren(new Option('系统默认麦克风', '')); devices.filter(d => d.kind === 'audioinput').forEach((d, i) => $('micDevice').append(new Option(d.label || `麦克风 ${i + 1}`, d.deviceId))); $('startDialog').showModal(); } catch (e) { error(e); } };
 $('startForm').onsubmit = async event => {
   event.preventDefault(); if (busy) return; const sources = [...($('useMic').checked ? ['microphone'] : []), ...($('useSystem').checked ? ['system'] : [])]; if (!sources.length) return toast('至少选择一个音频来源'); busy = true; $('startButton').disabled = true;
-  try { epoch = performance.now(); current = await api.begin({ title: event.target.elements.title.value, sources, speakerCount: Number($('speakerCount').value), diarizationSource: $('diarizationSource').value }); recording = current; partials = {}; follow = true; $('startDialog').close(); render(); await captureStart(current, $('micDevice').value); view('live'); await history(); }
+  try { current = await api.begin({ title: event.target.elements.title.value, sources, speakerCount: Number($('speakerCount').value), diarizationSource: $('diarizationSource').value }); recording = current; partials = {}; follow = true; $('startDialog').close(); render(); await captureStart(current, $('micDevice').value); view('live'); await history(); }
   catch (e) { error(e); if (recording) { await stopCapture(); current = await api.stop(); recording = null; } }
   finally { busy = false; $('startButton').disabled = false; render(); }
 };

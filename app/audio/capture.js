@@ -1,7 +1,7 @@
 // Adapted from MeetingCopilot PcmCapture/MicCapture/LoopbackCapture (Apache-2.0).
 // Retains transactional acquisition and adds frame acknowledgement and tail flush.
 export class Capture {
-  constructor(source, deviceId, epoch, callback, onFailure) { this.source = source; this.deviceId = deviceId; this.epoch = epoch; this.callback = callback; this.onFailure = onFailure; this.queue = Promise.resolve(); this.pending = 0; this.closed = false; }
+  constructor(source, deviceId, timeline, callback, onFailure) { this.source = source; this.deviceId = deviceId; this.timeline = timeline; this.callback = callback; this.onFailure = onFailure; this.queue = Promise.resolve(); this.pending = 0; this.closed = false; }
   async start() {
     try {
       this.stream = this.source === 'system' ? await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true }) : await navigator.mediaDevices.getUserMedia({ audio: { ...(this.deviceId ? { deviceId: { exact: this.deviceId } } : {}), echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
@@ -13,7 +13,7 @@ export class Capture {
       await this.context.audioWorklet.addModule('./audio/pcm-worklet.js');
       this.node = new AudioWorkletNode(this.context, 'pcm-worklet');
       const input = this.context.createMediaStreamSource(this.stream); const mute = this.context.createGain(); mute.gain.value = 0;
-      this.offset = Math.round((performance.now() - this.epoch) * 16);
+      this.offset = this.timeline.offset(performance.now());
       this.node.port.onmessage = event => {
         if (event.data.flushed) { this.flushResolve?.(); return; }
         const { pcm, startSample } = event.data;
