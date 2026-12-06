@@ -63,6 +63,7 @@ function render() {
   $('pause').disabled = busy || !recording || !['recording', 'paused'].includes(current.state); $('pause').textContent = current.state === 'paused' ? '▶ 继续' : 'Ⅱ 暂停';
   $('stop').disabled = busy || !recording || !['recording', 'paused'].includes(current.state);
   $('newMeeting').disabled = !!recording || busy;
+  $('renameMeeting').disabled = busy; $('deleteMeeting').disabled = busy;
   $('finalSummary').disabled = !!recording || busy;
   const filter = $('speakerFilter').value; $('speakerFilter').replaceChildren(new Option('全部说话人', 'all'), new Option('待识别', 'unknown'));
   for (const [id, name] of Object.entries(current.speakers)) $('speakerFilter').append(new Option(name, id)); $('speakerFilter').value = [...$('speakerFilter').options].some(o => o.value === filter) ? filter : 'all';
@@ -152,3 +153,34 @@ window.addEventListener('unhandledrejection', e => { error(e.reason); });
 
 window.addEventListener('error', event => { void api['client-log']({ message: event.message, stack: event.error?.stack }).catch(() => {}); });
 $('openLogs').onclick = async () => { try { const result = await api['open-logs'](); if (result.loggingFailed) toast('日志写入失败，请检查磁盘空间或目录权限'); } catch (e) { error(e); } };
+
+$('renameMeeting').onclick = () => { if (!current || busy) return; $('renameTitle').value = current.title; $('renameDialog').showModal(); };
+$('renameForm').onsubmit = async event => {
+  event.preventDefault(); if (!current || busy) return;
+  busy = true; render();
+  try { current = await api['rename-meeting'](current.id, $('renameTitle').value); if (recording?.id === current.id) recording = current; $('renameDialog').close(); await history(); }
+  catch (e) { error(e); } finally { busy = false; render(); }
+};
+$('deleteMeeting').onclick = () => { if (!current || busy) return; $('deleteTitle').textContent = `将删除「${current.title}」`; $('deleteDialog').showModal(); };
+$('confirmDelete').onclick = async () => {
+  if (!current || busy) return;
+  const id = current.id; busy = true; render(); $('confirmDelete').disabled = true;
+  try {
+    if (recording?.id === id) await stopCapture();
+    // Do not call ordinary stop(): that path schedules final cloud processing.
+    await api['delete-meeting'](id);
+    if (recording?.id === id) recording = null;
+    current = null; partials = {}; playbackMeetingId = null; replay.reset();
+    $('player').pause(); $('player').removeAttribute('src'); $('player').load();
+    $('deleteDialog').close(); view('live');
+    $('meetingTitle').textContent = '把注意力留给讨论'; $('meetingMeta').textContent = '录音已删除，可开始新的会议';
+    $('recordState').textContent = '就绪'; $('timer').textContent = '00:00';
+    $('transcript').replaceChildren(element('div', 'empty', '点击新建会议开始录制。'));
+    $('statusbar').replaceChildren(); $('notice').classList.add('hidden'); $('playback').classList.add('hidden');
+    $('transcriptStatus').textContent = '等待会议开始'; $('summaryStatus').textContent = '每 2 分钟检查新内容';
+    summaryInto($('summary'), null); summaryInto($('reportContent'), null);
+    for (const key of ['pause', 'stop', 'miniRecorder', 'renameMeeting', 'deleteMeeting']) $(key).disabled = true;
+    $('newMeeting').disabled = false; await history(); toast('录音已删除，已停止本机后续处理');
+  } catch (e) { if (recording?.id === id && !captures.length) { recording = null; current.state = 'deleting'; } error(e); }
+  finally { busy = false; $('confirmDelete').disabled = false; render(); }
+};

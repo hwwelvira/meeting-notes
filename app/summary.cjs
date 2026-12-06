@@ -1,3 +1,4 @@
+const { setTimeout: delay } = require('node:timers/promises');
 const { randomUUID } = require('node:crypto');
 async function boundedBody(response, limit = 1024 * 1024) {
   const reader = response.body?.getReader(); if (!reader) return { text: '', truncated: false };
@@ -29,7 +30,7 @@ function parseSummary(text) {
   }
   return result;
 }
-async function summarize(config, meeting, kind, log = () => {}) {
+async function summarize(config, meeting, kind, log = () => {}, signal) {
   if (!config?.apiKey || !config?.baseUrl || !config?.model) throw new Error('尚未配置 AI 总结服务');
   const segments = meeting.segments.filter(s => s.final);
   if (!segments.length) return { overview: '尚无已确认转写。', decisions: [], actions: [], questions: [] };
@@ -47,12 +48,14 @@ async function summarize(config, meeting, kind, log = () => {}) {
   async function request(content) {
     let lastError;
     for (let attempt = 1; attempt <= 3; attempt++) {
+      signal?.throwIfAborted();
       try { return await attemptRequest(content, attempt); }
       catch (error) {
+        signal?.throwIfAborted();
         lastError = error;
         if (error.permanent || attempt === 3) break;
         log('summary.retry', { attempt: attempt + 1, maxAttempts: 3, reason: error.message });
-        await new Promise(resolve => setTimeout(resolve, attempt * 500));
+        await delay(attempt * 500, undefined, { signal });
       }
     }
     throw new Error(`${lastError.message}；${lastError.permanent ? '请检查服务配置' : '自动重试已用尽，已有纪要已保留'}`);
@@ -63,7 +66,7 @@ async function summarize(config, meeting, kind, log = () => {}) {
     try {
     const response = await fetch(config.baseUrl.replace(/\/$/, '') + '/chat/completions', {
       method: 'POST', headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: config.model, messages: [{ role: 'system', content: system }, { role: 'user', content: content + (attempt > 1 ? '\n上次响应不完整或格式不合规。请重新生成完整、简洁的 JSON 对象，概述不超过 500 字，各列表最多 12 项，每项证据最多 3 个 ID。不要输出解释、代码围栏或推理过程。' : '') }], ...(jsonMode ? { response_format: { type: 'json_object' } } : {}), stream: false, max_tokens: attempt === 1 ? 3000 : 6000 }), signal: AbortSignal.timeout(90000)
+      body: JSON.stringify({ model: config.model, messages: [{ role: 'system', content: system }, { role: 'user', content: content + (attempt > 1 ? '\n上次响应不完整或格式不合规。请重新生成完整、简洁的 JSON 对象，概述不超过 500 字，各列表最多 12 项，每项证据最多 3 个 ID。不要输出解释、代码围栏或推理过程。' : '') }], ...(jsonMode ? { response_format: { type: 'json_object' } } : {}), stream: false, max_tokens: attempt === 1 ? 3000 : 6000 }), signal: AbortSignal.any([AbortSignal.timeout(90000), ...(signal ? [signal] : [])])
     });
     log('summary.http', { callId, status: response.status, requestId: response.headers.get('x-request-id'), elapsedMs: Date.now() - startedAt });
     const body = await boundedBody(response, response.ok ? 1024 * 1024 : 8192);

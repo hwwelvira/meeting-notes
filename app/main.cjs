@@ -75,6 +75,8 @@ async function launch() {
       catch (error) { logger.write('operation.error', { operation: name, meetingId: engine.active?.id, error }, 'error'); throw error; } }); }
   const widget = require('./widget.cjs').installWidget({ BrowserWindow, ipcMain, screen, app, win, engine, root: ROOT, icon: APP_ICON });
   handle('widget-show', async () => { if (!['recording', 'paused'].includes(engine.active?.state)) throw new Error('请先开始录音'); await widget.show(); win.minimize(); });
+  handle('delete-meeting', id => engine.deleteMeeting(id));
+  handle('rename-meeting', (id, title) => engine.renameMeeting(id, title));
   handle('config', publicConfig);
   let clientLogWindow = 0, clientLogCount = 0;
   handle('client-log', detail => {
@@ -108,7 +110,7 @@ async function launch() {
   handle('rename', (...args) => { if (!SPEAKERS_ENABLED) throw new Error('当前版本未启用人物区分'); return engine.rename(...args); }); handle('correct', (...args) => { if (!SPEAKERS_ENABLED) throw new Error('当前版本未启用人物区分'); return engine.correct(...args); });
   handle('export', async (id, format) => { const m = await engine.read(id); const ext = format === 'json' ? 'json' : format === 'audio' ? 'wav' : 'md'; const result = await dialog.showSaveDialog(win, { defaultPath: m.title.replace(/[<>:"/\\|?*]/g, '_') + '.' + ext, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] }); if (result.canceled) return false; if (format === 'audio') { if (!fs.existsSync(path.join(engine.dir(id), 'mixed.wav'))) await mixPcm(engine.dir(id)); await fsp.copyFile(path.join(engine.dir(id), 'mixed.wav'), result.filePath); } else await fsp.writeFile(result.filePath, format === 'json' ? JSON.stringify(m, null, 2) : markdown(m)); return true; });
   handle('close', async () => { allowClose = true; await engine.shutdown(); win.close(); });
-  for (const event of ['meeting', 'partial', 'clear-partials']) engine.on(event, data => { if (!win.isDestroyed()) win.webContents.send('meeting:event', { type: event, data }); });
+  for (const event of ['meeting', 'partial', 'clear-partials', 'deleted']) engine.on(event, data => { if (!win.isDestroyed()) win.webContents.send('meeting:event', { type: event, data }); });
   win.on('close', event => {
     if (allowClose) return;
     if (engine.active && ['recording', 'paused', 'stopping'].includes(engine.active.state)) { event.preventDefault(); win.webContents.send('meeting:event', { type: 'request-close' }); }

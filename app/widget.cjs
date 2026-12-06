@@ -65,6 +65,7 @@ function installWidget({ BrowserWindow, ipcMain, screen, app, win, engine, root,
   win.on('restore', () => widget?.hide());
   win.on('closed', () => { quitting = true; widget?.destroy(); });
   app.on('before-quit', () => { quitting = true; widget?.destroy(); });
+  engine.on('deleted', () => { send(); if (!isLive()) widget?.hide(); });
   engine.on('meeting', m => { if (m.id !== active()?.id) return; send(); });
   engine.on('partial', s => { if (s.meetingId !== active()?.id) return; snapshot(); partials[s.source] = s; send(); });
   engine.on('clear-partials', data => { if (!data) partials = {}; else if (data.meetingId === active()?.id) delete partials[data.source]; send(); });

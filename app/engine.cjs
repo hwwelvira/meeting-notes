@@ -13,7 +13,7 @@ const { DiskAsr } = require('./asr-recovery.cjs');
 
 class MeetingEngine extends EventEmitter {
   constructor(root, credentials, logger = null) {
-    super(); this.logger = logger; this.root = root; this.credentials = credentials; this.active = null; this.frames = Promise.resolve(); this.saves = new Map(); this.workerRequests = new Map(); this.pendingFrames = 0; this.cache = new Map(); this.diarCounts = new Map(); this.shuttingDown = false;
+    super(); this.deleted = new Set(); this.controllers = new Map(); this.fileTasks = new Map(); this.deletions = new Map(); this.logger = logger; this.root = root; this.credentials = credentials; this.active = null; this.frames = Promise.resolve(); this.saves = new Map(); this.workerRequests = new Map(); this.pendingFrames = 0; this.cache = new Map(); this.diarCounts = new Map(); this.shuttingDown = false;
     fs.mkdirSync(root, { recursive: true });
     this.fileAsr = new FileAsr(); this.fileJobs = new Set(); this.recoveries = new Map();
     this.recoveryTimer = setInterval(() => { void this.recoverAll().catch(() => {}); }, 3000);
@@ -21,15 +21,17 @@ class MeetingEngine extends EventEmitter {
   }
   log(event, data = {}, level = 'info') { this.logger?.write(event, data, level); }
   dir(id) { if (!/^[\da-f-]{36}$/.test(id)) throw new Error('无效会议 ID'); return path.join(this.root, id); }
+  signal(id) { if (!this.controllers.has(id)) this.controllers.set(id, new AbortController()); if (this.deleted.has(id)) this.controllers.get(id).abort(); return this.controllers.get(id).signal; }
   save(m) {
+    if (this.deleted.has(m.id)) return Promise.resolve();
     m.updatedAt = new Date().toISOString(); const json = JSON.stringify(m, null, 2); const dir = this.dir(m.id);
     const previous = this.saves.get(m.id) || Promise.resolve();
-    const next = previous.catch(() => {}).then(async () => { await fsp.writeFile(path.join(dir, 'meeting.json.tmp'), json); await fsp.rename(path.join(dir, 'meeting.json.tmp'), path.join(dir, 'meeting.json')); });
+    const next = previous.catch(() => {}).then(async () => { if (this.deleted.has(m.id)) return; await fsp.writeFile(path.join(dir, 'meeting.json.tmp'), json); await fsp.rename(path.join(dir, 'meeting.json.tmp'), path.join(dir, 'meeting.json')); });
     this.saves.set(m.id, next); return next;
   }
-  notify(m = this.active) { if (m) this.emit('meeting', JSON.parse(JSON.stringify(m))); }
+  notify(m = this.active) { if (m && !this.deleted.has(m.id)) this.emit('meeting', JSON.parse(JSON.stringify(m))); }
   status(key, message, error = false, m = this.active) {
-    if (!m) return; const old = m.services[key]; if (old?.message !== message || !!old?.error !== !!error) this.log('service.status', { meetingId: m.id, service: key, message, error }, error ? 'error' : 'info'); m.services[key] = { message, error }; this.notify(m);
+    if (!m || this.deleted.has(m.id)) return; const old = m.services[key]; if (old?.message !== message || !!old?.error !== !!error) this.log('service.status', { meetingId: m.id, service: key, message, error }, error ? 'error' : 'info'); m.services[key] = { message, error }; this.notify(m);
   }
   async list() {
     const entries = await fsp.readdir(this.root, { withFileTypes: true }); const meetings = [];
@@ -39,6 +41,7 @@ class MeetingEngine extends EventEmitter {
     return meetings.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
   async read(id) {
+    if (this.deleted.has(id) || fs.existsSync(path.join(this.dir(id), '.deleted'))) throw new Error('会议已删除');
     if (this.active?.id === id) return this.active;
     if (this.cache.has(id)) return this.cache.get(id);
     const m = JSON.parse(await fsp.readFile(path.join(this.dir(id), 'meeting.json'), 'utf8'));
@@ -81,7 +84,7 @@ class MeetingEngine extends EventEmitter {
     this.frames = operation.catch(() => {}); return operation;
   }
   ensureRecovery(m) {
-    if (this.shuttingDown || !m.asrProgress) return;
+    if (this.shuttingDown || this.deleted.has(m.id) || !m.asrProgress) return;
     for (const source of m.sources || []) {
       if (!['microphone', 'system'].includes(source)) continue;
       const key = `${m.id}:${source}`;
@@ -97,6 +100,7 @@ class MeetingEngine extends EventEmitter {
             this.status('asr', states.map(([s, p]) => `${s === 'microphone' ? '麦克风' : '系统音'}：${p.status.message}`).join('；'), states.some(([, p]) => p.status.error), m);
           },
           sentence: segment => {
+            if (this.deleted.has(m.id)) return;
             if (!segment.final) { this.emit('partial', { meetingId: m.id, ...segment }); return; }
             const applicableTurns = !m.diarizationSource || source === m.diarizationSource ? m.turns : [];
             segment.speakerId = SPEAKERS_ENABLED ? speakerTools.assignSpeaker(segment, applicableTurns) : 'speaker-1';
@@ -118,7 +122,7 @@ class MeetingEngine extends EventEmitter {
     if (this.shuttingDown) return;
     for (const m of this.cache.values()) if ((m.cloudPostEnabled || m.fileAsr) && ['completed', 'interrupted'].includes(m.state)) await this.checkRecovered(m);
     for (const r of this.recoveries.values()) {
-      if (r.flush || r.cancelled || r.task) continue;
+      if (this.deleted.has(r.meeting.id) || r.flush || r.cancelled || r.task) continue;
       this.runRecovery(r);
     }
   }
@@ -129,7 +133,7 @@ class MeetingEngine extends EventEmitter {
     }).catch(error => this.status('asr', error.message, true, r.meeting));
   }
   async checkRecovered(m) {
-    if (this.shuttingDown || !['completed', 'interrupted'].includes(m.state) || m.recoveryFinalRevision === m.revision) return;
+    if (this.shuttingDown || this.deleted.has(m.id) || !['completed', 'interrupted'].includes(m.state) || m.recoveryFinalRevision === m.revision) return;
     this.finalizing ||= new Set();
     if (this.finalizing.has(m.id)) return;
     this.finalizing.add(m.id);
@@ -143,7 +147,7 @@ class MeetingEngine extends EventEmitter {
     } finally { this.finalizing.delete(m.id); }
   }
   async finishMeeting(m) {
-    if (this.shuttingDown) return;
+    if (this.shuttingDown || this.deleted.has(m.id)) return;
     const cfg = this.credentials();
     if (cfg.postAsr?.enabled && (m.cloudPostEnabled || m.fileAsr)) {
       const state = await this.processFileAsr(m);
@@ -171,17 +175,24 @@ class MeetingEngine extends EventEmitter {
     if (!this.shuttingDown) this.finalTask = this.recoverAll().catch(error => this.status('processing', error.message, true, m));
     return m;
   }
-  async processFileAsr(m) {
+  processFileAsr(m) {
+    if (this.deleted.has(m.id)) return Promise.resolve('deleted');
+    if (this.fileTasks.has(m.id)) return this.fileTasks.get(m.id);
+    const task = this.processFileAsrImpl(m).finally(() => this.fileTasks.delete(m.id));
+    this.fileTasks.set(m.id, task); return task;
+  }
+  async processFileAsrImpl(m) {
     if (this.fileJobs.has(m.id)) return 'pending';
     this.fileJobs.add(m.id);
     try {
       const cfg = this.credentials();
       const previousState = m.fileAsr?.state;
-      const state = await this.fileAsr.step(m, this.dir(m.id), { ...cfg.postAsr, apiKey: cfg.asr?.apiKey }, () => this.save(m));
+      const state = await this.fileAsr.step(m, this.dir(m.id), { ...cfg.postAsr, apiKey: cfg.asr?.apiKey }, () => this.save(m), this.signal(m.id));
       if (previousState !== m.fileAsr?.state) this.log('file_asr.state', { meetingId: m.id, state: m.fileAsr?.state, taskId: m.fileAsr?.taskId, requestId: m.fileAsr?.requestId });
       this.status('speakers', state === 'done' ? `会后云端分人完成：${Object.keys(m.speakers).length} 人` : ['failed', 'uncertain'].includes(state) ? m.fileAsr.error : '正在上传或等待 Fun-ASR 会后分人', ['failed', 'uncertain'].includes(state), m);
       await this.save(m); return state;
     } catch (error) {
+      if (this.deleted.has(m.id)) return 'deleted';
       const j = m.fileAsr ||= { state: 'new', attempts: 0 };
       j.attempts = (j.attempts || 0) + 1; j.nextAt = Date.now() + Math.min(60000, 3000 * 2 ** Math.min(j.attempts, 5));
       if (error.permanent || j.attempts >= 8) j.state = 'failed';
@@ -200,6 +211,7 @@ class MeetingEngine extends EventEmitter {
     await this.checkRecovered(m); return m;
   }
   summarize(id, kind = 'live') {
+    if (this.deleted.has(id)) return Promise.resolve();
     if (this.summaryTask) return this.summaryTask;
     const task = (async () => {
       const m = await this.read(id); if (!m.segments.length) { this.status('summary', '没有确认转写，未生成纪要', false, m); await this.save(m); return m; }
@@ -210,14 +222,54 @@ class MeetingEngine extends EventEmitter {
       if (kind === 'final' && (m.cloudPostEnabled || m.fileAsr) && this.credentials().postAsr?.enabled && m.fileAsr?.state !== 'done') { this.status('summary', '等待会后分人完成，已有总结保留', false, m); return m; }
       const revision = m.revision; m.summaryAttemptRevision = revision; this.status('summary', kind === 'final' ? '正在生成完整纪要' : '正在更新跟随总结', false, m);
       try {
-        const result = await summarize(this.credentials().llm, JSON.parse(JSON.stringify(m)), kind, (event, data) => { this.log(event, { meetingId: m.id, kind, revision, ...data }); if (event === 'summary.retry') this.status('summary', `正在自动重试总结（${data.attempt}/${data.maxAttempts}）`, false, m); });
+        const result = await summarize(this.credentials().llm, JSON.parse(JSON.stringify(m)), kind, (event, data) => { this.log(event, { meetingId: m.id, kind, revision, ...data }); if (event === 'summary.retry') this.status('summary', `正在自动重试总结（${data.attempt}/${data.maxAttempts}）`, false, m); }, this.signal(id));
+        if (this.deleted.has(id)) return;
         const summary = { ...result, kind, revision, createdAt: new Date().toISOString(), stale: revision !== m.revision };
         m.summary = summary; m.summaries.push(summary);
         this.status('summary', summary.stale ? '内容有更新，可刷新总结' : kind === 'final' ? '完整纪要已生成' : '跟随总结已更新', false, m);
-      } catch (error) { this.log('summary.error', { meetingId: m.id, error }, 'error'); this.status('summary', error.message, true, m); }
+      } catch (error) { if (this.deleted.has(id)) return; this.log('summary.error', { meetingId: m.id, error }, 'error'); this.status('summary', error.message, true, m); }
       await this.save(m); this.notify(m); return m;
     })().finally(() => { if (this.summaryTask === task) this.summaryTask = null; });
-    this.summaryTask = task; return task;
+    this.summaryTask = task; this.summaryMeetingId = id; return task;
+  }
+  async renameMeeting(id, title) {
+    if (typeof title !== 'string' || !title.trim() || title.trim().length > 200) throw new Error('标题需为 1–200 个字符');
+    const m = await this.read(id); m.title = title.trim(); await this.save(m); this.notify(m); return m;
+  }
+  deleteMeeting(id) {
+    this.dir(id); // Validate before any filesystem action.
+    if (this.deletions.has(id)) return this.deletions.get(id);
+    const task = this.deleteMeetingImpl(id).finally(() => this.deletions.delete(id));
+    this.deletions.set(id, task); return task;
+  }
+  async deleteMeetingImpl(id) {
+    const dir = this.dir(id);
+    const stat = await fsp.lstat(dir).catch(e => { if (e.code !== 'ENOENT') throw e; });
+    if (!stat) return true;
+    if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error('无效会议目录');
+    const root = await fsp.realpath(this.root), target = await fsp.realpath(dir);
+    if (path.dirname(target) !== root) throw new Error('会议目录超出数据范围');
+    // Persist intent before cancellation: a restart must never resume deleted work.
+    await fsp.writeFile(path.join(dir, '.deleted'), 'deleted');
+    this.deleted.add(id); this.controllers.get(id)?.abort();
+    const active = this.active?.id === id;
+    if (active) { this.active.state = 'deleting'; clearInterval(this.summaryTimer); }
+    const workers = [...this.recoveries.entries()].filter(([, r]) => r.meeting.id === id);
+    await Promise.allSettled(workers.map(([, r]) => r.stop()));
+    await Promise.allSettled([this.fileTasks.get(id), this.summaryMeetingId === id ? this.summaryTask : null]);
+    if (active) {
+      await this.frames;
+      await this.store?.queue;
+      for (const h of Object.values(this.store?.handles || {})) await h.close();
+      if (this.store) this.store.handles = {};
+    }
+    await this.saves.get(id)?.catch(() => {});
+    // The validated direct child is removed only after writers and readers settle.
+    await fsp.rm(target, { recursive: true, force: true });
+    for (const [key] of workers) this.recoveries.delete(key);
+    this.cache.delete(id); this.saves.delete(id); this.controllers.delete(id);
+    if (active) { this.active = null; this.store = null; }
+    this.emit('deleted', { id }); return true;
   }
   async rename(id, speakerId, name) { const m = await this.read(id); if (!m.speakers[speakerId]) throw new Error('无效人物'); m.speakers[speakerId] = String(name).trim().slice(0, 60) || speakerId; m.revision++; if (m.summary) m.summary.stale = true; await this.save(m); this.notify(m); return m; }
   async correct(id, segmentId, speakerId) { const m = await this.read(id); const s = m.segments.find(x => x.id === segmentId); if (!s || (speakerId && !m.speakers[speakerId])) throw new Error('无效片段或人物'); s.manualSpeaker = speakerId || null; s.speakerId = speakerId || null; s.speakerSpans = []; m.revision++; if (m.summary) m.summary.stale = true; await this.save(m); this.notify(m); return m; }

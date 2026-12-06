@@ -1,3 +1,4 @@
+const { AsyncLocalStorage } = require('node:async_hooks');
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
@@ -21,8 +22,8 @@ function parseResult(data) {
   }).sort((a, b) => a.startMs - b.startMs);
 }
 class FileAsr {
-  constructor({ fetcher = (...args) => fetch(...args) } = {}) { this.fetch = fetcher; }
-  async request(url, options = {}) { return this.fetch(url, { redirect: 'error', signal: AbortSignal.timeout(120000), ...options }); }
+  constructor({ fetcher = (...args) => fetch(...args) } = {}) { this.fetch = fetcher; this.scope = new AsyncLocalStorage(); }
+  async request(url, options = {}) { const signal = AbortSignal.any([AbortSignal.timeout(120000), ...[this.scope.getStore(), options.signal].filter(Boolean)]); signal.throwIfAborted(); const response = await this.fetch(url, { redirect: 'error', ...options, signal }); signal.throwIfAborted(); return response; }
   async upload(file, config) {
     const base = baseUrl(config.baseUrl);
     const p = (await json(await this.request(base + '/uploads?action=getPolicy&model=fun-asr', { headers: { Authorization: `Bearer ${config.apiKey}` } }), 65536)).data;
@@ -39,7 +40,9 @@ class FileAsr {
     await r.body?.cancel(); if (!r.ok) throw new Error(`录音上传失败 HTTP ${r.status}`);
     return 'oss://' + key;
   }
-  async step(m, dir, config, save) {
+  step(m, dir, config, save, signal) { return this.scope.run(signal, () => this.stepImpl(m, dir, config, async () => { signal?.throwIfAborted(); await save(); })); }
+  async stepImpl(m, dir, config, save) {
+    this.scope.getStore()?.throwIfAborted();
     if (!config.enabled) return 'disabled';
     if (!config.apiKey) throw new Error('会后分人需要百炼 API Key');
     const base = baseUrl(config.baseUrl);
