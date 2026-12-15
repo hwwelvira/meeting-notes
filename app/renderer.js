@@ -12,13 +12,69 @@ const time = ms => { const sec = Math.floor(ms / 1000); return `${String(Math.fl
 function element(tag, className, text) { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; }
 let toastTimer; function toast(text) { $('toast').textContent = text; $('toast').classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.add('hidden'), 6000); }
 function error(e) { void api['client-log']({ message: String(e?.message || e), stack: e?.stack }).catch(() => {}); toast(String(e.message || e).replace(/^Error invoking remote method '[^']+': Error: /, '')); }
-function view(kind) { $('liveView').classList.toggle('hidden', kind !== 'live'); $('reportView').classList.toggle('hidden', kind !== 'report'); document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === kind)); if (kind === 'live') { replay.lastTarget = null; replay.sync(); } }
+function positionPlayer() {
+  const bar = $('playback');
+  const split = !$('liveView').classList.contains('hidden');
+  const parent = split ? $('transcript').parentElement : $('reportView').parentElement;
+  if (bar.parentElement === parent) return;
+  const before = split ? null : $('reportView').nextSibling;
+  if (parent.moveBefore) parent.moveBefore(bar, before);
+  else parent.insertBefore(bar, before);
+}
+function view(kind) { $('liveView').classList.toggle('hidden', kind !== 'live'); $('reportView').classList.toggle('hidden', kind !== 'report'); document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === kind)); positionPlayer(); if (kind === 'live') { replay.lastTarget = null; replay.sync(); } }
 async function history() {
   const meetings = await api.list(); $('history').replaceChildren();
-  for (const m of meetings) { const b = element('button', 'meeting' + (m.id === current?.id ? ' selected' : ''), m.title); b.append(element('small', '', `${new Date(m.createdAt).toLocaleDateString()} · ${time(m.durationMs)} · ${m.state === 'completed' ? '已结束' : m.state === 'interrupted' ? '可恢复' : '进行中'}`)); b.onclick = async () => { if (recording && recording.id !== m.id) return toast('请先结束当前录音，再查看历史会议'); current = await api.read(m.id); partials = {}; render(); void history(); }; $('history').append(b); }
+  for (const m of meetings) { const b = element('button', 'meeting' + (m.id === current?.id ? ' selected' : ''), m.title); b.append(element('small', '', `${new Date(m.createdAt).toLocaleDateString()} · ${time(m.durationMs)} · ${m.state === 'completed' ? '已结束' : m.state === 'interrupted' ? '可恢复' : '进行中'}`)); b.onclick = async () => { if (recording && recording.id !== m.id) return toast('请先结束当前录音，再查看历史会议'); current = await api.read(m.id); partials = {};
+    $('search').value = ''; $('speakerFilter').value = 'all'; $('transcriptVersion').value = 'final';
+    view('live'); render();
+    for (const id of ['summary', 'reportContent', 'transcript']) $(id).scrollTop = 0; void history(); }; $('history').append(b); }
+}
+function isStudy(summary) {
+  return summary?.kind === 'final' && summary.overview?.startsWith('【考试速览】');
+}
+function studyNotes(root, summary) {
+  const segments = new Map(current.segments.map(s => [s.id, s]));
+  const intro = element('section', 'study-intro');
+  intro.append(element('h3', '', '考试速览'), element('p', '', summary.overview.slice('【考试速览】'.length)));
+  root.append(intro);
+  for (const [title, items] of [['知识点', summary.decisions], ['回听核对', summary.questions], ['待办', summary.actions]]) {
+    if (!items?.length) continue;
+    root.append(element('h3', 'study-title', title));
+    for (const item of items) {
+      const block = element('article', 'study-topic');
+      const links = element('div', 'study-links');
+      let text = item.text;
+      for (const id of item.evidence || []) {
+        const segment = segments.get(id);
+        if (!segment) continue;
+        const label = time(segment.startMs);
+        if (text.startsWith(label + '　')) text = text.slice(label.length + 1);
+        const button = element('button', 'cite', '▶ ' + label);
+        button.title = '回听并定位转写 ' + label;
+        button.onclick = () => navigate(id);
+        links.append(button);
+      }
+      const body = element('p');
+      for (const part of text.split(/(【[^】]+】)/g)) {
+        body.append(part.startsWith('【') ? element('strong', '', part) : part);
+      }
+      block.append(body, links); root.append(block);
+    }
+  }
+}
+function reviewLabels(playable, summary) {
+  const study = isStudy(summary);
+  document.querySelector('[data-view="live"]').textContent = playable ? '录音复盘' : '实时工作台';
+  $('transcriptStatus').previousElementSibling.textContent = playable ? '转写原文' : '实时转写';
+  const full = playable && summary?.kind === 'final';
+  $('summaryStatus').previousElementSibling.textContent = full ? '完整纪要' : '✧ AI 跟随总结';
+  if (study) $('summaryStatus').textContent = summary.decisions.length + ' 个知识点 · 点击时间戳回听原文';
+  $('refresh').classList.toggle('hidden', full);
+  for (const id of ['finalSummary', 'redoSpeakers']) $(id).classList.toggle('hidden', !!study);
 }
 function summaryInto(root, summary) {
   root.classList.remove('empty'); root.replaceChildren(); if (!summary) { root.append(element('div', 'empty', '尚未生成总结。已有确认转写后将自动更新，也可点击立即更新。')); return; }
+  if (isStudy(summary)) return studyNotes(root, summary);
   const overview = element('div', 'summary-block'); overview.append(element('span', 'eyebrow', summary.kind === 'final' ? '完整会议概述' : '当前议题'), element('p', '', summary.overview)); root.append(overview);
   for (const [key, label] of [['decisions', '已明确的决策'], ['actions', '行动项'], ['questions', '待确认']]) {
     const block = element('div', 'summary-block'); block.append(element('h3', '', label));
@@ -72,15 +128,24 @@ function render() {
   $('notice').textContent = current.gaps.length ? `转写出现 ${current.gaps.length} 次连接异常，部分文字可能缺失；原始音频保留。请核对录音。` : '';
   $('notice').classList.toggle('hidden', !current.gaps.length);
   $('statusbar').replaceChildren(); for (const [key, title] of [['recording', '录音'], ['asr', '转写'], ['speakers', '人物'], ['summary', '总结'], ['processing', '会后处理']]) { const status = current.services[key]; if (status && (SPEAKERS_ENABLED || key !== 'speakers')) $('statusbar').append(element('span', status.error ? 'bad' : '', `${title} · ${status.message}`)); }
-  summaryInto($('summary'), current.summary); summaryInto($('reportContent'), [...current.summaries].reverse().find(s => s.kind === 'final') || current.summary);
-  const playable = ['completed', 'interrupted'].includes(current.state); $('playback').classList.toggle('hidden', !playable);
+  const playable = ['completed', 'interrupted'].includes(current.state);
+  const summaries = [...current.summaries].reverse();
+  const report = summaries.find(isStudy) || summaries.find(s => s.kind === 'final') || current.summary;
+  const side = playable ? report : current.summary;
+  reviewLabels(playable, side);
+  summaryInto($('summary'), side); summaryInto($('reportContent'), report);
+  positionPlayer();
+  $('playback').classList.toggle('hidden', !playable);
   for (const option of $('audioTrack').options) option.disabled = option.value !== 'mixed' && !current.sources.includes(option.value);
   if ($('audioTrack').selectedOptions[0]?.disabled) $('audioTrack').value = 'mixed';
   if (playable) { const url = `meeting-audio://${current.id}/${$('audioTrack').value}.wav`; if ($('player').getAttribute('src') !== url) $('player').src = url; }
   $('latest').textContent = playable ? '定位当前播放' : '回到最新';
   transcript();
 }
-function navigate(id) { $('transcriptVersion').value = 'final'; view('live'); $('search').value = ''; $('speakerFilter').value = 'all'; follow = false; replay.setFollow(false); transcript(); const row = [...$('transcript').children].find(n => n.dataset.id === id); row?.scrollIntoView({ behavior: 'smooth', block: 'center' }); row?.classList.add('highlight'); setTimeout(() => row?.classList.remove('highlight'), 2200); }
+function navigate(id) { $('transcriptVersion').value = 'final'; view('live'); $('search').value = ''; $('speakerFilter').value = 'all'; follow = false; replay.setFollow(false); transcript();
+  const segment = current.segments.find(s => s.id === id);
+  if (segment && ['completed', 'interrupted'].includes(current.state)) seek(segment.startMs);
+  const row = [...$('transcript').children].find(n => n.dataset.id === id); row?.scrollIntoView({ behavior: 'smooth', block: 'center' }); row?.classList.add('highlight'); setTimeout(() => row?.classList.remove('highlight'), 2200); }
 function playAudio() {
   const audio = $('player'), source = audio.getAttribute('src');
   audio.play().catch(e => {
@@ -104,7 +169,7 @@ async function captureStart(m, device) {
 async function stopCapture() { const previous = captures; captures = []; await Promise.all(previous.map(c => c.stop())); }
 async function stop() {
   if (!recording || busy) return; busy = true; render();
-  try { await stopCapture(); current = await api.stop(); recording = null; partials = {}; view('report'); await history(); }
+  try { await stopCapture(); current = await api.stop(); recording = null; partials = {}; view('live'); await history(); }
   finally { busy = false; render(); }
 }
 async function correct(segmentId) { if (!Object.keys(current.speakers).length) return toast('人物识别尚未完成，请先等待或运行人物校正'); selectedSegment = segmentId; $('correctSpeaker').replaceChildren(new Option('待识别', '')); for (const [id, name] of Object.entries(current.speakers)) $('correctSpeaker').append(new Option(name, id)); $('correctDialog').showModal(); }
@@ -178,6 +243,7 @@ $('confirmDelete').onclick = async () => {
     $('transcript').replaceChildren(element('div', 'empty', '点击新建会议开始录制。'));
     $('statusbar').replaceChildren(); $('notice').classList.add('hidden'); $('playback').classList.add('hidden');
     $('transcriptStatus').textContent = '等待会议开始'; $('summaryStatus').textContent = '每 2 分钟检查新内容';
+    reviewLabels(false, null);
     summaryInto($('summary'), null); summaryInto($('reportContent'), null);
     for (const key of ['pause', 'stop', 'miniRecorder', 'renameMeeting', 'deleteMeeting']) $(key).disabled = true;
     $('newMeeting').disabled = false; await history(); toast('录音已删除，已停止本机后续处理');

@@ -16,3 +16,14 @@
 .report-content .todo small{font-size:12px;line-height:1.7;margin:6px 0;color:#6c7a90}
 .report-content .cite{display:inline-block;font-size:12px;margin:8px 6px 0 0;padding:3px 8px}
 .report-content .summary-footer{font-size:12px;line-height:1.7}
+.workspace>.panel{min-height:0}
+.panel>.playback{flex:none;flex-wrap:wrap;padding:10px 14px;gap:8px 16px;border-top:1px solid var(--line)}
+.panel>.playback audio{flex:1 1 255px;min-width:0;width:100%}
+.study-intro{padding:14px 16px;background:#eff5ff;border-radius:10px;color:#203f79;margin-bottom:20px}
+.study-intro h3,.study-title{font-size:15px;margin:0 0 8px}
+.study-topic{border-bottom:1px solid var(--line);padding:12px 0 16px;margin-bottom:6px}
+.study-topic p,.study-intro p{font-size:14px;line-height:1.85;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.study-topic strong{color:#a74312}
+.study-links{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.study-links .cite{margin:0;font-size:12px;font-variant-numeric:tabular-nums}
+.study-links .cite:hover{background:#245ee6;color:white}
