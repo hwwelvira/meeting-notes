@@ -101,14 +101,35 @@ async function launch() {
     if (patch.postAsr) next.postAsr = { enabled: patch.postAsr.enabled === true, baseUrl: fileAsrBase(patch.postAsr.baseUrl || BASE) };
     secretConfig = next; logger.setSecrets([secretConfig.asr.apiKey, secretConfig.llm.apiKey]); try { await persistConfig(); } catch (error) { secretConfig = previous; throw error; } return publicConfig();
   });
+  const portable = require('./portable.cjs');
+  const filters = [{ name: '会议手记', extensions: ['meeting'] }];
+  handle('import-package', async () => {
+    if (engine.active) throw Error('请先结束当前录音');
+    const result = await dialog.showOpenDialog(win, { filters, properties: ['openFile'] });
+    if (result.canceled) return null;
+    return (await portable.unpack(result.filePaths[0], engine.root)).id;
+  });
   handle('list', () => engine.list()); handle('read', id => engine.read(id));
   handle('begin', options => { if (!Array.isArray(options.sources) || !options.sources.length || options.sources.some(s => !['microphone', 'system'].includes(s))) throw new Error('请选择音频来源'); return engine.begin(options); });
   handle('frame', (id, source, buffer, sample) => engine.frame(id, source, buffer, sample).then(result => { widget.meter(source, buffer); return result; }));
   handle('pause', () => engine.pause()); handle('resume', () => engine.resume()); handle('stop', () => engine.stop());
-  handle('summary', (id, kind) => engine.summarize(id, kind === 'final' ? 'final' : 'live'));
-  handle('diarize', async id => { if (!SPEAKERS_ENABLED) throw new Error('当前为单说话人版，未启用人物区分'); const m = await engine.read(id); await engine.diarize(m, true); return m; });
+  handle('summary', async (id, kind) => {
+    if ((await engine.read(id)).imported) throw Error('导入的会议仅供离线复盘');
+    return engine.summarize(id, kind === 'final' ? 'final' : 'live');
+  });
+  handle('diarize', async id => { if (!SPEAKERS_ENABLED) throw new Error('当前为单说话人版，未启用人物区分'); const m = await engine.read(id); if (m.imported) throw Error('导入的会议仅供离线复盘'); await engine.diarize(m, true); return m; });
   handle('rename', (...args) => { if (!SPEAKERS_ENABLED) throw new Error('当前版本未启用人物区分'); return engine.rename(...args); }); handle('correct', (...args) => { if (!SPEAKERS_ENABLED) throw new Error('当前版本未启用人物区分'); return engine.correct(...args); });
-  handle('export', async (id, format) => { const m = await engine.read(id); const ext = format === 'json' ? 'json' : format === 'audio' ? 'wav' : 'md'; const result = await dialog.showSaveDialog(win, { defaultPath: m.title.replace(/[<>:"/\\|?*]/g, '_') + '.' + ext, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] }); if (result.canceled) return false; if (format === 'audio') { if (!fs.existsSync(path.join(engine.dir(id), 'mixed.wav'))) await mixPcm(engine.dir(id)); await fsp.copyFile(path.join(engine.dir(id), 'mixed.wav'), result.filePath); } else await fsp.writeFile(result.filePath, format === 'json' ? JSON.stringify(m, null, 2) : markdown(m)); return true; });
+  handle('export', async (id, format) => { const m = await engine.read(id);
+    if (format === 'package') {
+      if (!['completed', 'interrupted'].includes(m.state)) throw Error('请在录音结束后导出');
+      const defaultPath = m.title.replace(/[<>:"/\\|?*]/g, '_') + '.meeting';
+      const result = await dialog.showSaveDialog(win, { defaultPath, filters });
+      if (result.canceled) return false;
+      if (path.extname(result.filePath).toLowerCase() !== '.meeting') throw Error('请使用 .meeting 扩展名');
+      await portable.pack(m, engine.dir(id), result.filePath);
+      return true;
+    }
+    const ext = format === 'json' ? 'json' : format === 'audio' ? 'wav' : 'md'; const result = await dialog.showSaveDialog(win, { defaultPath: m.title.replace(/[<>:"/\\|?*]/g, '_') + '.' + ext, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] }); if (result.canceled) return false; if (format === 'audio') { if (!fs.existsSync(path.join(engine.dir(id), 'mixed.wav'))) await mixPcm(engine.dir(id)); await fsp.copyFile(path.join(engine.dir(id), 'mixed.wav'), result.filePath); } else await fsp.writeFile(result.filePath, format === 'json' ? JSON.stringify(m, null, 2) : markdown(m)); return true; });
   handle('close', async () => { allowClose = true; await engine.shutdown(); win.close(); });
   for (const event of ['meeting', 'partial', 'clear-partials', 'deleted']) engine.on(event, data => { if (!win.isDestroyed()) win.webContents.send('meeting:event', { type: event, data }); });
   win.on('close', event => {

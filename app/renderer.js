@@ -69,8 +69,8 @@ function reviewLabels(playable, summary) {
   const full = playable && summary?.kind === 'final';
   $('summaryStatus').previousElementSibling.textContent = full ? '完整纪要' : '✧ AI 跟随总结';
   if (study) $('summaryStatus').textContent = summary.decisions.length + ' 个知识点 · 点击时间戳回听原文';
-  $('refresh').classList.toggle('hidden', full);
-  for (const id of ['finalSummary', 'redoSpeakers']) $(id).classList.toggle('hidden', !!study);
+  $('refresh').classList.toggle('hidden', full || !!current?.imported);
+  for (const id of ['finalSummary', 'redoSpeakers']) $(id).classList.toggle('hidden', !!study || !!current?.imported);
 }
 function summaryInto(root, summary) {
   root.classList.remove('empty'); root.replaceChildren(); if (!summary) { root.append(element('div', 'empty', '尚未生成总结。已有确认转写后将自动更新，也可点击立即更新。')); return; }
@@ -112,13 +112,13 @@ function transcript() {
 function render() {
   if (!current) return;
   if (playbackMeetingId !== current.id) { $('player').pause(); if (pendingTrackRestore) $('player').removeEventListener('loadedmetadata', pendingTrackRestore); pendingTrackRestore = null; playbackMeetingId = current.id; replay.reset(); $('player').removeAttribute('src'); $('player').load(); }
-  $('meetingTitle').textContent = current.title; $('meetingMeta').textContent = `${new Date(current.createdAt).toLocaleString()} · ${current.sources.map(s => s === 'microphone' ? '麦克风' : '系统声音').join(' + ')}`;
+  $('meetingTitle').textContent = current.title; $('meetingMeta').textContent = `${new Date(current.createdAt).toLocaleString()} · ${current.imported ? '已导入 · 混合音轨' : current.sources.map(s => s === 'microphone' ? '麦克风' : '系统声音').join(' + ')}`;
   const labels = { recording: '录制中', paused: '已暂停', stopping: '正在保存音频与最后转写', completed: '录音已保存', interrupted: '上次录音中断，已恢复保存部分' };
   $('recordState').textContent = labels[current.state] || current.state;
   $('timer').textContent = time(current.durationMs); $('miniRecorder').disabled = busy || !recording || !['recording', 'paused'].includes(current.state);
   $('pause').disabled = busy || !recording || !['recording', 'paused'].includes(current.state); $('pause').textContent = current.state === 'paused' ? '▶ 继续' : 'Ⅱ 暂停';
   $('stop').disabled = busy || !recording || !['recording', 'paused'].includes(current.state);
-  $('newMeeting').disabled = !!recording || busy;
+  $('importPackage').disabled = $('newMeeting').disabled = !!recording || busy;
   $('renameMeeting').disabled = busy; $('deleteMeeting').disabled = busy;
   $('finalSummary').disabled = !!recording || busy;
   const filter = $('speakerFilter').value; $('speakerFilter').replaceChildren(new Option('全部说话人', 'all'), new Option('待识别', 'unknown'));
@@ -210,10 +210,30 @@ $('audioTrack').onchange = () => {
 }; $('player').onerror = () => toast('该音轨不可用，请选择实际录制的音轨');
 $('speakers').onclick = () => { if (!current) return; $('speakerList').replaceChildren(); for (const [id, name] of Object.entries(current.speakers)) { const row = element('div', 'speaker-edit'); const input = element('input'); input.value = name; input.maxLength = 60; input.setAttribute('aria-label', '人物名称'); const save = element('button', '', '保存'); save.onclick = async () => { try { current = await api.rename(current.id, id, input.value); render(); toast('人物名称已更新'); } catch (e) { error(e); } }; row.append(input, save); $('speakerList').append(row); } if (!$('speakerList').childElementCount) $('speakerList').append(element('p', 'muted', '尚未识别出人物，请等待足够语音。')); $('speakerDialog').showModal(); };
 $('correctForm').onsubmit = async e => { e.preventDefault(); try { current = await api.correct(current.id, selectedSegment, $('correctSpeaker').value); $('correctDialog').close(); render(); } catch (err) { error(err); } };
+$('importPackage').onclick = async () => {
+  if (busy || recording) return;
+  busy = true;
+  $('importPackage').disabled = $('newMeeting').disabled = true;
+  $('importPackage').textContent = '正在导入…';
+  try {
+    const id = await api['import-package']();
+    if (!id) return;
+    current = await api.read(id); partials = {};
+    $('search').value = ''; $('speakerFilter').value = 'all'; $('transcriptVersion').value = 'final';
+    view('live'); render();
+    for (const key of ['summary', 'reportContent', 'transcript']) $(key).scrollTop = 0;
+    await history(); toast('已导入本地，可离线复盘');
+  } catch (e) { error(e); }
+  finally {
+    busy = false; $('importPackage').textContent = '导入会议包';
+    $('importPackage').disabled = $('newMeeting').disabled = !!recording;
+    render();
+  }
+};
 $('export').onclick = () => { if (current) $('exportDialog').showModal(); }; document.querySelectorAll('[data-export]').forEach(b => b.onclick = async () => { try { const ok = await api.export(current.id, b.dataset.export); if (ok) { toast('导出完成'); $('exportDialog').close(); } } catch (e) { error(e); } });
 $('settings').onclick = async () => { try { const cfg = await api.config(); $('configMessage').textContent = cfg.importMessage; $('postAsrEnabled').checked = !!cfg.postAsr?.enabled; $('postAsrUrl').value = cfg.postAsr?.baseUrl || 'https://dashscope.aliyuncs.com/api/v1'; $('asrUrl').value = cfg.asr.baseUrl; $('llmUrl').value = cfg.llm.baseUrl; $('llmModel').value = cfg.llm.model; $('asrKey').value = ''; $('llmKey').value = ''; $('asrKey').placeholder = cfg.asr.keySet ? '已保存 · 留空保持不变' : '请输入 Key'; $('llmKey').placeholder = cfg.llm.keySet ? '已保存 · 留空保持不变' : '请输入 Key'; $('modelStatus').textContent = '实时转写 + 会后云端分人，无需安装本地说话人模型'; $('settingsDialog').showModal(); } catch (e) { error(e); } };
 $('settingsForm').onsubmit = async e => { e.preventDefault(); try { await api['save-config']({ postAsr: { enabled: $('postAsrEnabled').checked, baseUrl: $('postAsrUrl').value }, asr: { baseUrl: $('asrUrl').value, apiKey: $('asrKey').value }, llm: { baseUrl: $('llmUrl').value, model: $('llmModel').value, apiKey: $('llmKey').value } }); $('asrKey').value = ''; $('llmKey').value = ''; $('settingsDialog').close(); toast('设置已安全保存'); } catch (err) { error(err); } };
-await history(); const cfg = await api.config(); if (!cfg.asr.keySet) toast('请在服务设置中配置 Fun-ASR');
+await history(); const cfg = await api.config(); if (!cfg.asr.keySet) toast('导入会议包可离线回放。实时转写请先配置 Fun-ASR');
 window.addEventListener('unhandledrejection', e => { error(e.reason); });
 
 window.addEventListener('error', event => { void api['client-log']({ message: event.message, stack: event.error?.stack }).catch(() => {}); });
