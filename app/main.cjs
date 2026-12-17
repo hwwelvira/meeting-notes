@@ -5,7 +5,16 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { Readable } = require('node:stream');
 const { mixPcm } = require('./audio-store.cjs');
-const ROOT = path.resolve(__dirname, '..');
+// The portable launcher extracts app.asar into a temporary directory.
+const launcher = app.isPackaged && process.env.PORTABLE_EXECUTABLE_FILE;
+const ROOT = app.isPackaged
+  ? path.join(path.dirname(launcher || process.execPath), 'MeetingNotesData')
+  : path.resolve(__dirname, '..');
+try { fs.mkdirSync(path.join(ROOT, 'runtime'), { recursive: true }); }
+catch {
+  dialog.showErrorBox('无法保存会议', '请将程序移到有写入权限的个人文件夹后再打开。');
+  app.exit(1);
+}
 const logger = new (require('./logger.cjs').Logger)(path.join(ROOT, 'runtime', 'logs'));
 logger.write('app.start', { electron: process.versions.electron, pid: process.pid });
 process.on('uncaughtExceptionMonitor', error => logger.write('app.uncaught', { error }, 'error'));
@@ -67,7 +76,7 @@ async function launch() {
   });
   require('./media-permissions.cjs').installMediaPermissions(session.defaultSession, () => win, desktopCapturer, pathToFileURL(path.join(__dirname, 'index.html')).href);
   win = new BrowserWindow({ icon: APP_ICON, width: 1440, height: 960, minWidth: 900, minHeight: 650, backgroundColor: '#f5f7fb', show: !process.argv.includes('--hidden'), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
-  if (process.platform === 'win32') win.setAppDetails({ appId: APP_ID, appIconPath: APP_ICON, relaunchCommand: `"${process.execPath}" "${ROOT}"`, relaunchDisplayName: IS_NEXT ? '会议手记 · 下一版' : '会议手记' });
+  if (process.platform === 'win32') win.setAppDetails({ appId: APP_ID, appIconPath: APP_ICON, relaunchCommand: app.isPackaged ? `"${launcher || process.execPath}"` : `"${process.execPath}" "${ROOT}"`, relaunchDisplayName: IS_NEXT ? '会议手记 · 下一版' : '会议手记' });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (event, url) => { if (url !== pathToFileURL(path.join(__dirname, 'index.html')).href) event.preventDefault(); });
   function handle(name, fn) { ipcMain.handle('meeting:' + name, async (event, ...args) => { if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) throw new Error('Invalid sender'); const startedAt = Date.now();

@@ -4,7 +4,9 @@ Windows 桌面会议录音与复盘工具，基于 Electron。
 
 ## 离线复盘与私下分享
 
-Windows 用户先安装 Node.js 22 LTS，下载仓库 ZIP 并解压到可写目录，联网运行一次 setup.cmd 安装依赖，再运行 start.cmd。导入和回放无需 API Key。
+Windows x64 用户可从 [最新发行版](https://github.com/hwwelvira/meeting-notes/releases/latest) 下载 `MeetingNotes-Windows-x64.exe`，放进有写入权限的个人文件夹后双击运行。无需安装 Node.js，导入和回放无需 API Key。首次启动会临时解压，请稍候。
+
+便携版将录音、设置和日志保存在 EXE 旁的 `MeetingNotesData` 文件夹。请勿分享这个目录。升级时先退出程序，在原目录替换 EXE。换位置时一起移动数据文件夹。
 
 - 发送方等录音、转写和纪要完成后，选择「导出 → 会议包 .meeting」。文件含混合录音、已有的转录版本、说话人标签和当前复盘纪要，不含独立音轨、服务配置或日志。
 - 会议包未加密，校验和只用于检测损坏。请确认有分享权限，通过私密渠道传输，避免放进公开仓库。
@@ -25,7 +27,7 @@ Windows 用户先安装 Node.js 22 LTS，下载仓库 ZIP 并解压到可写目�
 删除需确认，会永久移除该会议目录中的录音、转写和纪要；录音中删除会停止采集。程序同时中止该会议的实时连接、上传、查询、总结和重试，重启后不会继续处理已删除会议。
 已经被云端接收的任务不保证能撤销或退费，临时上传副本也不会因本地删除立即从服务商删除。此前手动导出的副本和轮转诊断日志不属于会议目录，仍保留。
 
-## 安装与启动
+## 从源码安装与启动
 
 准备 Windows 和 Node.js 22 或更新版本，在项目目录执行：
 
@@ -35,7 +37,8 @@ npm start
 ```
 
 也可以使用 `setup.cmd` 安装，`start.cmd` 启动。
-首次打开后，在“服务与录音设置”中自行填写服务地址及 API Key。
+使用云端转写或总结时，在“服务与录音设置”中填写自己的服务地址及 API Key。
+如需自行构建 Windows x64 便携版，在干净的源码目录执行 `npm ci`，再执行 `npx --yes electron-builder@26.18.0 --config electron-builder.json --win portable --x64 --publish never`。
 仓库不提供任何真实凭据、录音或会议记录。
 
 ## 配置与数据

@@ -1,6 +1,6 @@
 {
   "name": "meeting-notes",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
   "description": "Windows meeting recorder with Fun-ASR, speaker diarization and AI minutes",
   "main": "app/main.cjs",

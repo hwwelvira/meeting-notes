@@ -32,15 +32,15 @@ function installWidget({ BrowserWindow, ipcMain, screen, app, win, engine, root,
       const width = Math.min(Math.max(320, Number(saved?.width) || 420), area.width), height = Math.min(Math.max(190, Number(saved?.height) || 260), area.height);
       const x = Math.max(area.x, Math.min(saved?.x ?? area.x + area.width - width - 24, area.x + area.width - width));
       const y = Math.max(area.y, Math.min(saved?.y ?? area.y + area.height - height - 24, area.y + area.height - height));
-      widget = new BrowserWindow({ width, height, x, y, frame: false, resizable: true, movable: true, minWidth: 320, minHeight: 190, alwaysOnTop: true, skipTaskbar: true, show: false, icon, backgroundColor: '#111b31', webPreferences: { preload: path.join(root, 'app/widget-preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, offscreen: testHidden } });
+      widget = new BrowserWindow({ width, height, x, y, frame: false, resizable: true, movable: true, minWidth: 320, minHeight: 190, alwaysOnTop: true, skipTaskbar: true, show: false, icon, backgroundColor: '#111b31', webPreferences: { preload: path.join(__dirname, 'widget-preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, offscreen: testHidden } });
       widget.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-      widget.webContents.on('will-navigate', (event, url) => { if (url !== pathToFileURL(path.join(root, 'app/widget.html')).href) event.preventDefault(); });
+      widget.webContents.on('will-navigate', (event, url) => { if (url !== pathToFileURL(path.join(__dirname, 'widget.html')).href) event.preventDefault(); });
       function saveBounds() { if (!widget || widget.isDestroyed()) return; const { x, y, width, height } = widget.getBounds(); try { fs.mkdirSync(path.dirname(positionFile), { recursive: true }); fs.writeFileSync(positionFile, JSON.stringify({ x, y, width, height })); } catch {} }
       const scheduleSave = () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveBounds, 150); };
       widget.on('moved', scheduleSave); widget.on('resize', scheduleSave); widget.on('hide', saveBounds);
       widget.on('blur', () => { gesture = null; });
       widget.on('close', event => { if (!quitting && !win.isDestroyed()) { event.preventDefault(); restore(); } });
-      await widget.loadFile(path.join(root, 'app/widget.html')); send();
+      await widget.loadFile(path.join(__dirname, 'widget.html')); send();
       if (!quitting && isLive() && !testHidden) widget.showInactive();
     })().finally(() => { opening = null; });
     return opening;

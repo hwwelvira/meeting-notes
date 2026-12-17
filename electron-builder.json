@@ -1,0 +1,15 @@
+{
+  "appId": "MeetingRecord.Desktop",
+  "productName": "MeetingNotes",
+  "npmRebuild": false,
+  "asar": true,
+  "files": ["app/**/*", "third_party/**/*", "THIRD_PARTY_NOTICES.md", "package.json"],
+  "win": {
+    "icon": "app/assets/meeting-record.ico",
+    "target": ["portable"]
+  },
+  "portable": {
+    "artifactName": "MeetingNotes-Windows-x64.exe",
+    "requestExecutionLevel": "user"
+  }
+}
